@@ -68,7 +68,8 @@ bool HasGroupFilesBeside(const std::filesystem::path& input)
 
 // Reads the sound archive at `input`, named `name`, with `settings`, and the group files beside it
 // (frame::OpenArchive). Sets `current` to what it finds. Returns nothing if the file can't be read. The frame then
-// reports the failure. Another build of an archive with a profile gets a note.
+// reports the failure. Another build of an archive of ntdlib's table of the games' effects gets a note
+// (citrusf2::OtherBuildNote).
 std::optional<SoundArchive> ReadArchive(const std::filesystem::path& input, const std::string& name,
                                         const frame::Settings& settings, CurrentArchive& current)
 {
@@ -81,12 +82,9 @@ std::optional<SoundArchive> ReadArchive(const std::filesystem::path& input, cons
     }
 
     current.sha1 = xsflib::Sha1::Hex(xsflib::Sha1::Of(archive->Bytes()));
-    if (const char* game = citrusf2::OtherBuildOf(current.sha1, archive->Bytes()))
+    if (const std::optional<std::string> note = citrusf2::OtherBuildNote(*archive, current.sha1))
     {
-        std::fprintf(stderr,
-                     "note: %s looks like the sound archive of %s, but not the build that citrusf2 knows. A sequence "
-                     "that citrusf2 has no start for in this build plays every track\n",
-                     name.c_str(), game);
+        std::fprintf(stderr, "note: %s %s\n", name.c_str(), note->c_str());
     }
 
     current.pieces = ntdlib::FindSoundPieces(*archive, ntdlib::kMightyGunvoltBurstChannels);
@@ -133,21 +131,17 @@ uint8_t GameEffectOf(const CurrentArchive& current, const SoundArchive& archive,
 
 // Converts entry `index` of the frame's list of `archive` with `perform` and `settings`, as the game starts it. A sound
 // uses the start in ntdlib's list (StartingSequenceTracks). An arrangement uses the start that the arrangement sets. An
-// arrangement of the first sequence of a piece plays that sequence alone. For a game known to put a reverb on bus A,
-// citrusf2::ReverbOnBusA decides whether the sound's send A goes out as CC91 or CC91 stays at 0. --reverb decides for
-// the other games.
+// arrangement of the first sequence of a piece plays that sequence alone. For a game in ntdlib's table of the games'
+// effects, citrusf2::SetUpSends decides whether the sound's send A goes out as CC91, with the reverb time of the
+// game's effect on bus A, or CC91 stays at 0. --reverb decides for the other games.
 frame::Conversion ConvertEntry(const CurrentArchive& current, const SoundArchive& archive, std::size_t index,
                                const frame::PerformOptions& perform, frame::Settings settings,
                                const std::string& program)
 {
     const frame::ArrangedSound at = frame::ArrangedSoundAt(index, archive.Sounds().size());
-    if (const std::optional<bool> reverb =
-            citrusf2::ReverbOnBusA(current.sha1, archive.Sounds()[at.sound].name, GameEffectOf(current, archive, at)))
-    {
-        settings.sends = *reverb ? frame::Sends::kReverb : frame::Sends::kNone;
-    }
-
     frame::PerformOptions options = perform;
+    citrusf2::SetUpSends(current.sha1, archive.Sounds()[at.sound].name, GameEffectOf(current, archive, at), options,
+                         settings);
     if (at.arrangement)
     {
         frame::SetUpArrangement(at, ArrangementsOf(current, archive), options);
@@ -166,20 +160,19 @@ void SetUpConverter(frame::ArchiveConverter<SoundArchive>& converter)
 {
     converter.program = "citrusf2";
     converter.version_line = "citrusf2 " CITRUSF2_VERSION;
-    converter.description =
-        "citrusf2: convert 3DS sound archive sequences (.bcsar) to MIDI, SoundFont 2 and\n"
-        "SFZ.\n";
+    converter.description = {
+        "citrusf2 converts the sequences of 3DS sound archives (.bcsar) to MIDI, SoundFont 2 and SFZ."};
     converter.extension = ".bcsar";
     converter.settings = frame::CtrSettings();
 
-    // A game's code puts the effects on the aux buses. Some games put a reverb on bus A. For the games known to do so,
-    // citrusf2 writes send A as CC91, the synth's reverb send (ConvertEntry). --reverb does the same for the games
-    // whose effects citrusf2 has no profile of. The search for the main loop leaves CC91 out. The loops then stay those
-    // of a conversion with CC91 at 0.
+    // A game's code puts the effects on the aux buses. Some games put a reverb or a delay on bus A. For the games known
+    // to do so, citrusf2 writes send A as CC91, the synth's reverb send, with the effect's reverb time (ConvertEntry).
+    // --reverb writes send A as CC91 for the games whose effects citrusf2 doesn't know. The search for the main loop
+    // leaves CC91 out. The loops then stay those of a conversion with CC91 at 0.
     converter.settings.reverb_moves_loops = false;
-    converter.extra_options =
-        "  --reverb       write effect send A as CC91 (reverb), for a game that puts a\n"
-        "                 reverb on bus A and that citrusf2 has no profile of\n";
+    converter.options = {{"--reverb",
+                          "write effect send A as CC91 (reverb), for a game that puts a reverb or a delay on bus A "
+                          "and whose effects citrusf2 doesn't know"}};
     converter.option =
         [&converter](const std::string& option, frame::OptionReader& reader, frame::PerformOptions& perform)
     {

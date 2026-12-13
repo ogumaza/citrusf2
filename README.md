@@ -8,25 +8,44 @@ Drop archives onto `citrusf2.exe` on Windows or `Citrusf2.app` on macOS. Output 
 beside each archive. From a terminal:
 
 ```
-citrusf2 [options] <archive.bcsar> [<archive.bcsar> ...]
+usage: citrusf2 [options] <archive.bcsar> [<archive.bcsar> ...]
 
-  --output DIR   write to DIR (one archive only)
-  --only REGEX   convert matching sequence names (for example --only BGM)
-  --loops N      repeat the main loop N times (default 1)
-                 MIDI loop markers are included for players that support them
-  --seed N       initial game PRNG state (default 0x12345678)
-  --var N=V      set variable N (0-15 player, 16-31 global) to V before each
-                 sequence starts; repeat for more variables
-  --voices N     drop the notes that the game drops for lack of a voice,
-                 with N voices (the game has 24 unless it sets another
-                 count). The result only approximates the game.
-  --voices off   keep every note (default)
-  --reverb       write effect send A as CC91 (reverb), for a game that puts a
-                 reverb on bus A and that citrusf2 has no profile of
-  --list         list sequences without converting
-  --quiet        print errors only
-  --version      show the version
+citrusf2 converts the sequences of 3DS sound archives (.bcsar) to MIDI,
+SoundFont 2 and SFZ.
+
+Each sequence gets <name>.mid, <name>.sf2 and an SFZ file for each track in
+sfz/<name>. Shared samples go in sfz/samples. The files go in a folder next to
+the input, named after it with "_citrusf2" added. You can also drop files on
+citrusf2.exe on Windows or Citrusf2.app on macOS.
+
+options:
+  -o, --output DIR   put the files in DIR (one archive only)
+  --only REGEX       convert only the sequences whose name matches (for example
+                     --only BGM)
+  --loops N          repeat the main loop N times (default 1); MIDI loop markers
+                     are included for players that support them
+  --fix-driver-bugs  fix the known bugs of the game's sound driver (default:
+                     convert them as the game plays them)
+  --seed N           initial game PRNG state (default 0x12345678)
+  --var N=V          set variable N (0-15 player, 16-31 global) to V before each
+                     sequence starts; repeat for more variables
+  --voices N         drop the notes that the game drops for lack of a voice,
+                     with N voices (the game has 24 unless it sets another
+                     count). The result only approximates the game.
+  --voices off       keep every note (default)
+  --reverb           write effect send A as CC91 (reverb), for a game that puts
+                     a reverb or a delay on bus A and whose effects citrusf2
+                     doesn't know
+  --list             list the sequences, then stop
+  -q, --quiet        print errors and warnings only
+  --version          show the version
+  -h, --help         show this help
 ```
+
+citrusf2 exits with 0 when every archive converts, 1 when one fails, and 2 for a bad command
+line, such as an unknown option or a value out of range. The report goes to standard output, and
+errors, warnings and notes go to standard error. No bug of nw::snd that `--fix-driver-bugs`
+fixes is known yet, so the option changes no file today.
 
 Some sequences play nothing until the game sets one of their variables. `--var` sets one before
 each sequence starts. As in the game, player and global variables start at -1. Use `--only` to
@@ -41,19 +60,20 @@ A new note of lower priority than every sounding note is dropped. nw::snd has 24
 game sets another count. Pokémon X's code sets 23. The result only approximates the game.
 citrusf2 doesn't model the voices that the console's DSP drops.
 
-For the games known to put a reverb on effect bus A, each track's send to bus A becomes CC91,
-the synth's reverb send (see "Routing" under
+For the games known to put a reverb or a delay on effect bus A, each track's send to bus A
+becomes CC91, the synth's reverb send, and the MIDI file gets the reverb time of the game's effect
+(see [Reverb time](#reverb-time), and "Routing" under
 [Differences from the game](#differences-from-the-game)). Elsewhere CC91 stays at 0. `--reverb`
-writes the send as CC91 for a game that puts a reverb on bus A and whose effects citrusf2 has no
-profile of. A conversion with the send marks the same loops as one with CC91 at 0. Only the CC91
-events differ.
+writes the send as CC91 for a game that puts a reverb or a delay on bus A and whose effects
+citrusf2 doesn't know. A conversion with the send marks the same loops as one with CC91 at 0. Only
+the CC91 events and the reverb time differ.
 
 Files use the sequence names, with adjustments for Windows: forbidden characters and trailing
 dots or spaces become `_`, and reserved device names such as `CON` get an added `_`. If names
 differ only in ASCII letter case, later sequences get a sound-index suffix to avoid collisions
 on Windows and macOS. The same applies to a sequence named `samples`. That sequence's files
 would collide with the SFZ sample folder. The default output folder is
-`<archive name>_citrusf2`, and its name follows the same rules. Use `--output` to choose another
+`<archive name>_citrusf2`, and its name follows the same rules. Use `-o` or `--output` to choose another
 location.
 
 The conversion follows what the games' sound code does.
@@ -359,12 +379,41 @@ settings of its tick, and MIDI controller changes are written before notes at th
 | Track pan | CC10, mapped to the SoundFont pan law |
 | Pitch bend, sweep, portamento and legato key changes | Pitch bend, with RPN 0 range set per channel |
 | LFO depth | CC1 = depth / 2, mapped to vibrato or tremolo in the SoundFont |
-| Effect sends A and B | Reported. Send A becomes CC91 where the game puts a reverb on bus A. CC91 stays at 0 elsewhere. CC93 stays at 0 (see "Routing" under [Differences from the game](#differences-from-the-game)) |
+| Effect sends A and B | Reported. Send A becomes CC91 where the game puts a reverb or a delay on bus A, with the time of the game's effect (see [Reverb time](#reverb-time)). CC91 stays at 0 elsewhere. CC93 stays at 0 (see "Routing" under [Differences from the game](#differences-from-the-game)) |
 | Immediate track silence | CC120 |
 | Filters that change during sounding notes | CC102, mapped to SoundFont cutoff by a modulator |
 | Track low-pass (0xd8), for SFZ | CC103 = 64 minus the argument, once a start's low-pass is added to the argument. Values <= 6 mean off, and values from 64 up play the lowest cutoff |
 | Biquad filter (0xb4/0xb5), for SFZ | CC104 = filter value, where 0 means off |
 | Instrument and track envelope, LFO, initial pan and filter settings | Bank select (CC0) and program change |
+
+#### Reverb time
+
+Each game sets up the effects on its aux buses in its code. For the games below, citrusf2 takes
+the effect on bus A from a table read from each game's code. A MIDI file with a note that sends
+to that effect starts with a Reverb Time message (General MIDI 2): the time in which the effect
+falls by 60 dB, from a run of ntdlib's model of it on an impulse. For a delay, that's the time in
+which its repeats fall by 60 dB.
+
+| Game | Effect on bus A | Reverb time |
+|---|---|---|
+| Pokémon X, in the field | nw::snd's reverb with a fused time of 4.6 s | 4.16 s |
+| WarioWare Gold | nw::snd's reverb with a fused time of 0.8 s | 0.83 s |
+| The Legend of Zelda: Ocarina of Time 3D | nn::snd's reverb with its defaults | 3.86 s |
+| System Settings, Mii Maker and the Activity Log | nw::snd's reverb with its defaults, computed as nn::snd's reverb of 2011 | 3.86 s |
+| StreetPass Mii Plaza | nw::snd's reverb with its defaults and a damping of 0.55 | 3.96 s |
+| Ultimate Angler | nw::snd's reverb with its defaults | 3.86 s |
+| Monster Manor | nw::snd's reverb with a fused time of 2 s | 2.02 s |
+| Feed Mii and Ninja Launcher | nw::snd's reverb with a fused time of 2.5 s | 2.50 s |
+| Nintendo eShop | nw::snd's reverb with a fused time of 2.5 s | 2.44 s |
+| Swapnote | nw::snd's reverb with its defaults | 3.85 s |
+| Animal Crossing: New Leaf, DJ K.K.'s club | nn::snd's reverb with a fused time of 1.2 s | 1.18 s |
+| Mario Party: Island Tour | a delay of 165 ms, with a feedback of 0.45 | 1.35 s |
+| Super Mario 3D Land | a delay of 200 ms, with a feedback of 0.4 | 1.46 s |
+
+Flower Town and Luigi's Mansion run the reverb and the delay of the 3DS's DSP firmware on bus A.
+ntdlib has no model of either. Their files keep the sends with no Reverb Time message, and a synth
+plays its default time. citrusf2 reports the effect as an approximation, and the reverb time where
+it's unknown. So do the files of a game whose effects citrusf2 doesn't know, with `--reverb`.
 
 A MIDI channel can play only one note per key. Repeated strikes that overlap, common in drums,
 get extra channels called layers, with matching controllers, up to the 16-channel limit.
@@ -555,20 +604,21 @@ in MIDI, SoundFont or SFZ:
   Flower Town, Monster Manor, Feed Mii and Ninja Launcher. System Settings, Mii Maker, the
   Activity Log, Nintendo eShop and Swapnote put one there as well. Animal Crossing: New Leaf
   puts one there in DJ K.K.'s club. The game sends his music to it at 0.4 on top of each track's
-  send. citrusf2 adds the same send. For these games, citrusf2 writes send A as CC91. The
-  synth's reverb isn't the game's. The Plaza's sound test is the only place that plays Flower
+  send. citrusf2 adds the same send. Mario Party: Island Tour, Super Mario 3D Land and Luigi's
+  Mansion put a delay on bus A. For these games, citrusf2 writes send A as CC91, with the reverb
+  time of the game's effect (see [Reverb time](#reverb-time)). The synth's reverb isn't the game's,
+  and a synth plays a delay's send as reverb. The Plaza's sound test is the only place that plays Flower
   Town's `SOUNDLIST_` pieces, and it plays them dry: their CC91 stays at 0. For every other game,
   CC91 stays at 0, and a synth's default sends then add no reverb either. `--reverb` writes send
-  A as CC91 for a game that puts a reverb on bus A and whose effects citrusf2 has no profile of. Warrior's
-  Way puts its reverb on bus B. Mii Force, Slot Car Rivals, Market Crashers and Battleground Z
+  A as CC91 for a game that puts a reverb or a delay on bus A and whose effects citrusf2 doesn't
+  know. Warrior's Way puts its reverb on bus B. Mii Force, Slot Car Rivals, Market Crashers and Battleground Z
   put a reverb and a delay on bus B. Mii Trek puts no effect on either bus. The Legend of Zelda:
   Majora's Mask 3D puts nothing on bus A. Some games pick their effects for
   each scene. Animal Crossing: Happy Home Designer puts a reverb or a delay on bus A, by the room's
   ambient sound. The game sends the room's music to it at 0.38. The conversions play a room with
   the default ambient sound, "silence". That sound puts no effect on the bus. In a dream, New Leaf
   puts a delay on bus A in the town and its shops. The conversions play each sequence as it sounds
-  outside a dream. Send B stays out. CC93 is a chorus send. MIDI has no controller for the delays
-  that some games put on bus A or B.
+  outside a dream. Send B stays out. CC93 is a chorus send. MIDI has no controller for a delay.
 - **Volume limits.** Archive sound volume, track volume, second/main volume and region volume
   can reach 255. MIDI CC7 expresses track volume up to 127. CC11 expresses the rest, also up to
   127. If
@@ -606,6 +656,11 @@ low-pass's resonance. Player differences remain:
   converts the default resonance of 0 dB to a Q of 0.707. Every note therefore plays 1.5 dB
   louder than the SoundFont specifies. Multiplying FluidSynth's gain by 0.84 gives the specified
   level.
+- **Reverb time.** BASSMIDI 2.4.16 follows the Reverb Time message in citrusf2's files. At
+  1 kHz, its reverb falls in that time. Over all frequencies, it falls in 0.86 to 0.97 of the time.
+  The Reverb Type message before it silences a reverb that still rings. A player that sends it
+  again at the start of a loop cuts the tail there. TiMidity++ 2.15 follows both messages, but
+  reads the time on another scale. FluidSynth 2.6.3 ignores both, and its reverb keeps one time.
 - **Pan.** Pans are mapped from nw::snd's square-root law to FluidSynth's sin/cos law.
   TinySoundFont uses a square-root law, and its pans come out slightly narrower.
 - **Envelopes.** Times follow the specification's 100 dB range. FluidSynth uses 96 dB. Decays
@@ -646,6 +701,13 @@ low-pass's resonance. Player differences remain:
   Notes can start up to 64 samples late, about 1.5 ms at 44.1 kHz.
 - **Short notes.** FluidSynth holds every note for at least 10 ms (`synth.min-note-length`).
   Shorter notes therefore sound longer than in the game.
+- **Program changes.** Apple's built-in synth, AUMIDISynth in macOS 27.2.1, resets a channel's
+  volume, pan and expression (CC7, CC10 and CC11) when a program change selects another preset.
+  AVMIDIPlayer and the players built on it, such as MinimalMIDIPlayer 1.13, use the same synth.
+  MIDI 1.0 keeps the three controllers across a program change. A track in the MIDI files sets
+  them at its start and selects its preset directly before its first note. In Apple's synth, the
+  track therefore plays centred, at the default volume and expression, until the track sends them
+  again. Each later change of preset does the same.
 
 ## Building
 
@@ -679,6 +741,11 @@ ctest --test-dir build -C Release
 On Windows, the first command is `cmake -S . -B build -A x64 -T ClangCL`. It selects clang-cl
 and 64-bit output.
 
+`CMakePresets.json` has `release` and `debug` presets for the same steps, such as
+`cmake --preset release`, `cmake --build --preset release` and `ctest --preset release`. The
+presets require CMake 3.23 or later. They don't select clang-cl. On Windows, use the commands
+above.
+
 The executable is `build/citrusf2`, or `build/Release/citrusf2.exe` with Visual Studio. Xcode and
 other multi-configuration generators also use `build/Release`. The Windows build links the
 runtime statically. The executable then runs without runtime DLLs. CI uploads the Windows
@@ -708,8 +775,13 @@ The archive test and the filter tables require game files supplied separately. N
 nor ntdlib distributes them. Normal conversion requires only the input `.bcsar` archive. Some
 games also keep sequences in group files (`.bcgrp`). Keep those beside the archive.
 
+## Credits
+
+The credits for the code that citrusf2 builds on are in the READMEs of its libraries.
+
 ## Licence
 
 citrusf2 is under the [MIT](LICENSE) licence. The libraries it builds on, seqlib, xsflib and
-ntdlib, are under the MIT licence too. `THIRD-PARTY-NOTICES.md` gives their licence texts. Game
-data is not covered by this licence.
+ntdlib, are under the MIT licence too. One file of ntdlib is the exception: its DEFLATE decoder
+is adapted from Mark Adler's puff and is under the zlib licence. `THIRD-PARTY-NOTICES.md` gives
+their licence texts. Game data is not covered by this licence.

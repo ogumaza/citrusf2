@@ -1,9 +1,10 @@
 # SPDX-License-Identifier: MIT
 
 cmake_minimum_required(VERSION 3.20)
+include(externals/xsflib/cmake/XsflibDeploymentTarget.cmake OPTIONAL)
 # citrusf2 --version reports this version. The file properties of the Windows program and the Info.plist of the macOS
 # app show it too. A release changes it here and adds its notes in docs/release-notes/.
-project(citrusf2 VERSION 1.1.2 LANGUAGES CXX)
+project(citrusf2 VERSION 1.2.0 LANGUAGES CXX)
 
 # The submodules: seqlib writes the MIDI, SoundFont and SFZ files. ntdlib contains the Nintendo code that citrusf2
 # shares with the other converters and the players: the archive reader, the performer, the conversion and the
@@ -27,10 +28,12 @@ target_link_libraries(citrusf2_core INTERFACE seqlib::seqlib ntdlib::sar ntdlib:
                       ntdlib::ctr_starting_tracks)
 
 # The games' profiles (src/profiles.h). The program and its unit test link them. ntdlib::ctr_game_effects contains the
-# effects that the games put on the aux buses.
+# effects that the games put on the aux buses, and ntdlib::sequence_export_ctr the effect behind CC91 with its reverb
+# time.
 add_library(citrusf2_profiles STATIC src/profiles.cpp)
 target_include_directories(citrusf2_profiles PUBLIC src)
-target_link_libraries(citrusf2_profiles PUBLIC citrusf2_core PRIVATE ntdlib::ctr_game_effects)
+target_link_libraries(citrusf2_profiles PUBLIC citrusf2_core
+                      PRIVATE ntdlib::ctr_game_effects ntdlib::sequence_export_ctr)
 
 add_executable(citrusf2 src/main.cpp)
 target_link_libraries(citrusf2 PRIVATE citrusf2_profiles)
@@ -48,18 +51,19 @@ xsflib_add_droplet_tool(citrusf2 APP_NAME Citrusf2 VERSION ${PROJECT_VERSION}
                         DESCRIPTION "Drop 3DS sound archives (.bcsar) here to convert them to MIDI, SoundFont and SFZ. Output goes in a folder beside each archive."
                         PROMPT "Choose 3DS sound archives (.bcsar) to convert:" TRUNCATED)
 
-include(CTest)
-if(BUILD_TESTING)
-  # The program reports its version, and it rejects --var 32=1. -DCITRUSF2_TEST_ARCHIVE=path/to/archive.bcsar also
-  # converts and checks every sequence of an archive with tests/citrusf2_test.cpp.
-  xsflib_add_converter_tests(citrusf2 EXTENSION .bcsar VERSION ${PROJECT_VERSION}
-                             LIBRARIES citrusf2_core ntdlib::testing)
+# The tests. -DCITRUSF2_TESTS=OFF leaves them out of a build that only makes the program, such as CI's macOS job.
+option(CITRUSF2_TESTS "Build citrusf2's tests and register them with CTest." ON)
+if(CITRUSF2_TESTS)
+  enable_testing()
 
-  # The unit test of the games' profiles: the reverbs on bus A that decide where send A goes out as CC91, and the
-  # start of a state with a low-pass.
+  # The program reports its version, and it rejects --var 32=1. citrusf2_units runs the unit test of the games'
+  # profiles: the reverbs on bus A that decide where send A goes out as CC91, and the start of a state with a
+  # low-pass. -DCITRUSF2_TEST_ARCHIVE=path/to/archive.bcsar also converts and checks every sequence of an archive with
+  # tests/citrusf2_test.cpp.
+  xsflib_add_converter_tests(citrusf2 EXTENSION .bcsar VERSION ${PROJECT_VERSION}
+                             LIBRARIES citrusf2_core ntdlib::testing UNITS citrusf2_profiles_test)
   add_executable(citrusf2_profiles_test tests/profiles_test.cpp)
-  target_link_libraries(citrusf2_profiles_test PRIVATE citrusf2_profiles xsflib::testing)
-  add_test(NAME citrusf2_profiles COMMAND citrusf2_profiles_test)
+  target_link_libraries(citrusf2_profiles_test PRIVATE citrusf2_profiles ntdlib::testing xsflib::testing)
 
   # Load local_tests.cmake from each immediate subdirectory to register tests that use locally supplied files.
   xsflib_include_local_tests()

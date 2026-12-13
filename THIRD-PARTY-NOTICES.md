@@ -1,15 +1,17 @@
 # Third-party notices
 
-citrusf2 is under the MIT licence (`LICENSE`). The libraries it builds on are under the MIT licence too.
+citrusf2 is under the MIT licence (`LICENSE`). The libraries it builds on are under the MIT licence too. One file of
+ntdlib is the exception: `src/common/inflate.cpp` is adapted from Mark Adler's puff and is under the zlib licence.
 
 | Component | Licence | Use in citrusf2 |
 |---|---|---|
 | seqlib, Copyright (c) 2026 the seqlib authors | MIT (`externals/seqlib/LICENSE`) | In `externals/seqlib`, a submodule, compiled into citrusf2: the MIDI, SoundFont 2 and SFZ files and their samples. |
 | xsflib, Copyright (c) 2026 the xsflib authors | MIT (`externals/xsflib/LICENSE`) | In `externals/xsflib`, a submodule, compiled into citrusf2: byte order and bounds-checked reads, reads and writes of whole files with UTF-8 paths, the printable form of names, numbers from options, and the console of a command-line tool. Its CMake helpers build citrusf2 and the macOS app. |
 | ntdlib, Copyright (c) 2026 the ntdlib authors | MIT (`externals/ntdlib/LICENSE`) | In `externals/ntdlib`, a submodule, compiled into citrusf2: the sound archive and wave readers, the sequence player, the conversion of instruments and filters, and the command line's frame. |
+| puff 2.3, Copyright (C) 2002-2013 Mark Adler | zlib (`src/common/inflate.cpp` in ntdlib) | Part of `ntdlib::common`, which citrusf2 links: the DEFLATE and zlib decoder. puff is the reference inflate in the zlib sources (`contrib/puff`). The copy in ntdlib is altered: the decoder is rewritten as a C++ class, with checks of the zlib header and the Adler-32 sum. |
 
 Binary distributions must include the MIT notices of citrusf2, seqlib, xsflib and ntdlib. Shipping `LICENSE` and this file
-does that. The licence texts follow.
+does that. The zlib licence of puff requires no notice in binaries. The licence texts follow.
 
 ## Console data
 
@@ -98,4 +100,29 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+```
+
+### puff
+
+```
+  Copyright (C) 2002-2013 Mark Adler, all rights reserved
+  version 2.3, 21 Jan 2013
+
+  This software is provided 'as-is', without any express or implied
+  warranty.  In no event will the author be held liable for any damages
+  arising from the use of this software.
+
+  Permission is granted to anyone to use this software for any purpose,
+  including commercial applications, and to alter it and redistribute it
+  freely, subject to the following restrictions:
+
+  1. The origin of this software must not be misrepresented; you must not
+     claim that you wrote the original software. If you use this software
+     in a product, an acknowledgment in the product documentation would be
+     appreciated but is not required.
+  2. Altered source versions must be plainly marked as such, and must not be
+     misrepresented as being the original software.
+  3. This notice may not be removed or altered from any source distribution.
+
+  Mark Adler    madler@alumni.caltech.edu
 ```

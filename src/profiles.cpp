@@ -4,19 +4,20 @@
 
 #include "profiles.h"
 
-#include <algorithm>
-#include <array>
 #include <cstdint>
 #include <optional>
-#include <span>
 #include <stdexcept>
+#include <string>
 #include <string_view>
 #include <vector>
 
 #include "ntdlib/ctr/snd/game_effects.h"
 #include "ntdlib/ctr/snd/starting_tracks.h"
+#include "ntdlib/sar/formats.h"
+#include "ntdlib/sequence_export/ctr/cc91_effects.h"
 #include "ntdlib/sequence_export/performance.h"
 #include "ntdlib/sequence_export/settings.h"
+#include "ntdlib/sequence_export/steps/reverb_times.h"
 
 namespace citrusf2
 {
@@ -25,10 +26,7 @@ namespace
 {
 
 using ntdlib::ctr::snd::ArchiveEffects;
-using ntdlib::ctr::snd::AuxEffect;
-using ntdlib::ctr::snd::AuxEffectLists;
 using ntdlib::ctr::snd::SequenceArrangement;
-using ntdlib::ctr::snd::SequenceEffect;
 using ntdlib::ctr::snd::SequenceStart;
 using ntdlib::ctr::snd::SequenceVariable;
 
@@ -42,59 +40,32 @@ bool DiffersOnlyInEffects(const SequenceStart& state, const SequenceStart& start
     return state != start && state == with_effects;
 }
 
-// Whether the effects `buses` put a reverb on aux bus A.
-bool HasReverbOnBusA(const AuxEffectLists& buses)
-{
-    return std::ranges::any_of(buses[0], &AuxEffect::IsReverb);
-}
-
-// Whether the game of the archive whose SHA-1 is `archive_sha1` puts a reverb on aux bus A in some set of its effects,
-// in ntdlib's table of the games' effects: the archive's effects, the effects of some sequences alone, or a game's
-// effects in the table by program ID.
-bool GamePutsReverbOnBusA(std::string_view archive_sha1)
-{
-    if (const ArchiveEffects* effects = ntdlib::ctr::snd::FindArchiveEffects(archive_sha1))
-    {
-        return HasReverbOnBusA(effects->buses) ||
-               std::ranges::any_of(effects->game_effects, HasReverbOnBusA, &SequenceEffect::buses);
-    }
-
-    const AuxEffectLists* buses =
-        ntdlib::ctr::snd::EffectsWhilePlaying(archive_sha1, {}, SequenceStart::kArchiveEffects);
-    return buses && HasReverbOnBusA(*buses);
-}
+// The SHA-1 of the archive of the Plaza's European system title. The archive of the Plaza's update v14.6.0 contains all
+// its sounds, and citrusf2 has the starts of that archive.
+constexpr std::string_view kPlazaSystemTitle = "c2550ce04d4c8c44e92c2d72682038616fbec658";
 
 } // namespace
 
-const char* OtherBuildOf(std::string_view archive_sha1, std::span<const uint8_t> archive)
+std::optional<std::string> OtherBuildNote(const ntdlib::sar::SoundArchive& archive, std::string_view archive_sha1)
 {
-    // Each build: a sound that only its archive contains, as a name in the archive's string table between two zero
-    // bytes, the SHA-1 of the archive with the profile, and the game.
-    struct Build
+    if (const ArchiveEffects* known = ntdlib::ctr::snd::FindOtherBuild(archive, archive_sha1))
     {
-        std::string_view label;
-        std::string_view sha1;
-        const char* game;
-    };
-
-    constexpr std::array<Build, 3> kBuilds = {{
-        {std::string_view("\0SEQ_BGM_OP_INTRO\0", 18), "a98dd3c22da8e4bed8327e4fc98196e102ce53ea",
-         "Ultimate Angler (add-on content v0.2.0, USA)"},
-        {std::string_view("\0BGM_FLOWER_TOWN\0", 17), "331b572b09819830436fe8a09673b22fc6f7bdae",
-         "Flower Town (add-on content v0.2.0, USA)"},
-        {std::string_view("\0BGM_PEACE_MAIN\0", 16), "33b514ee80f6a6df3034bc8774235e40dfa52d1c",
-         "StreetPass Mii Plaza (update v14.6.0)"},
-    }};
-    const std::string_view bytes(reinterpret_cast<const char*>(archive.data()), archive.size());
-    for (const Build& build : kBuilds)
-    {
-        if (archive_sha1 != build.sha1 && bytes.find(build.label) != std::string_view::npos)
-        {
-            return build.game;
-        }
+        // The build loses the starts too where the table has starts for the known build.
+        const bool has_starts = ntdlib::ctr::snd::HasSequenceStarts(ntdlib::ctr::snd::ArchiveSha1Of(*known));
+        return "looks like the sound archive of " + std::string(known->game) + " (" + known->build +
+               "), but not that build; its conversions play without the game's effects" +
+               (has_starts ? " and without the starts of its sounds" : "");
     }
 
-    return nullptr;
+    if (archive_sha1 == kPlazaSystemTitle)
+    {
+        return std::string(
+            "looks like the sound archive of StreetPass Mii Plaza (update v14.6.0), but not the build "
+            "that citrusf2 knows; a sequence that citrusf2 has no start for in this build plays every "
+            "track");
+    }
+
+    return std::nullopt;
 }
 
 void SetUpStart(const SequenceStart& start, ntdlib::sequence_export::PerformOptions& perform,
@@ -170,14 +141,33 @@ std::vector<SequenceArrangement> ArrangementsOf(std::string_view archive_sha1, s
     return arrangements;
 }
 
-std::optional<bool> ReverbOnBusA(std::string_view archive_sha1, std::string_view sound, uint8_t game_effect)
+void SetUpSends(std::string_view archive_sha1, std::string_view sound, uint8_t game_effect,
+                ntdlib::sequence_export::PerformOptions& perform, ntdlib::sequence_export::Settings& settings)
 {
-    if (!GamePutsReverbOnBusA(archive_sha1))
+    using ntdlib::sequence_export::Cc91Effect;
+    using ntdlib::sequence_export::Sends;
+
+    const std::optional<Cc91Effect> effect =
+        ntdlib::sequence_export::ctr::Cc91EffectOf(archive_sha1, sound, game_effect);
+    if (!effect)
     {
-        return std::nullopt;
+        if (settings.sends == Sends::kReverb)
+        {
+            perform.cc91_effects[0] = Cc91Effect{.name = ntdlib::sequence_export::steps::kEffectOnBusA};
+        }
+
+        return;
     }
 
-    return HasReverbOnBusA(*ntdlib::ctr::snd::EffectsWhilePlaying(archive_sha1, sound, game_effect));
+    if (effect->start_preset == 0)
+    {
+        settings.sends = Sends::kNone;
+
+        return;
+    }
+
+    settings.sends = Sends::kReverb;
+    perform.cc91_effects[0] = *effect;
 }
 
 } // namespace citrusf2

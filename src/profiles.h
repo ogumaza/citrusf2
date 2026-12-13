@@ -8,22 +8,25 @@
 
 #include <cstdint>
 #include <optional>
-#include <span>
+#include <string>
 #include <string_view>
 #include <vector>
 
 #include "ntdlib/ctr/snd/starting_tracks.h"
+#include "ntdlib/sar/formats.h"
 #include "ntdlib/sequence_export/performance.h"
 #include "ntdlib/sequence_export/settings.h"
 
 namespace citrusf2
 {
 
-// The game whose archive with a profile the sound archive `archive` is another build of, or nullptr. Such an archive
-// contains a sound that only the archive with the profile contains. Its SHA-1, `archive_sha1`, differs, and it
-// therefore gets no profile. Only StreetPass Mii Plaza, Ultimate Angler and Flower Town are checked. The archive of
-// the Plaza's system title gets a note too. Its profile covers only some sounds.
-const char* OtherBuildOf(std::string_view archive_sha1, std::span<const uint8_t> archive);
+// The note on the sound archive `archive`, whose SHA-1 is `archive_sha1`, where it is another build of an archive of
+// ntdlib's table of the games' effects (ntdlib::ctr::snd::FindOtherBuild), or nothing. Such an archive contains a sound
+// that only the archive of the table contains. Its SHA-1 differs. It therefore gets none of the game's effects, and
+// none of the starts of its sounds where the table has starts for the archive of the table. The note says which. The
+// archive of the Plaza's European system title gets a note too: the table lists it, but citrusf2 has the starts of
+// only some of its sounds.
+std::optional<std::string> OtherBuildNote(const ntdlib::sar::SoundArchive& archive, std::string_view archive_sha1);
 
 // Sets up `perform` and `settings` as a game starts a sequence with `start`: the tracks that sound and their volumes,
 // the variables that the game sets as the sound starts or plays, the random generator's state, the tempo ratio, the
@@ -49,11 +52,15 @@ void SetUpArrangement(const ntdlib::ctr::snd::SequenceArrangement& arrangement,
 std::vector<ntdlib::ctr::snd::SequenceArrangement> ArrangementsOf(std::string_view archive_sha1, std::string_view sound,
                                                                   uint32_t first_bank);
 
-// Whether the game puts a reverb on aux bus A while it plays the sound named `sound` of the sound archive whose SHA-1
-// is `archive_sha1`, with the effect `game_effect` (SequenceStart::game_effect). citrusf2 then writes the sound's send
-// A as CC91, the synth's reverb send, and otherwise CC91 at 0. ntdlib's table of the games' effects
-// (ntdlib/ctr/snd/game_effects.h) gives the answer. Nothing for an archive that the table doesn't list, or whose game
-// puts a reverb on bus A in none of its effects. --reverb decides for those.
-std::optional<bool> ReverbOnBusA(std::string_view archive_sha1, std::string_view sound, uint8_t game_effect);
+// Sets up where the send A of the sound named `sound` goes, as the game plays it with the effect `game_effect`
+// (SequenceStart::game_effect), in the sound archive whose SHA-1 is `archive_sha1`. ntdlib's table of the games'
+// effects gives the effects on aux bus A while the sound plays (ntdlib::sequence_export::ctr::Cc91EffectOf):
+// - A reverb or a delay on bus A: send A goes out as CC91, the synth's reverb send, and the file gets the effect's
+//   reverb time where a model of the effect gives it (`perform.cc91_effects`).
+// - No effect on bus A: CC91 stays at 0, even with --reverb.
+// - An archive that the table doesn't list: `settings.sends` decides, as --reverb sets it. With --reverb, send A goes
+//   out as CC91, and the time of the game's effect isn't known.
+void SetUpSends(std::string_view archive_sha1, std::string_view sound, uint8_t game_effect,
+                ntdlib::sequence_export::PerformOptions& perform, ntdlib::sequence_export::Settings& settings);
 
 } // namespace citrusf2
