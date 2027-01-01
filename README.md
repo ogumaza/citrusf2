@@ -43,8 +43,8 @@ options:
 ```
 
 citrusf2 exits with 0 when every archive converts, 1 when one fails, and 2 for a bad command
-line, such as an unknown option or a value out of range. The report goes to standard output, and
-errors, warnings and notes go to standard error. No bug of nw::snd that `--fix-driver-bugs`
+line, such as an unknown option or a value out of range. The report goes to standard output.
+Errors, warnings, notes and the line of the current step go to standard error. No bug of nw::snd that `--fix-driver-bugs`
 fixes is known yet, so the option changes no file today.
 
 Some sequences play nothing until the game sets one of their variables. `--var` sets one before

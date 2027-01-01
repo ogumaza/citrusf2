@@ -26,6 +26,7 @@
 #include "ntdlib/sequence_export/performance.h"
 #include "ntdlib/sequence_export/settings.h"
 #include "ntdlib/sound_pieces.h"
+#include "xsflib/cli/output.h"
 #include "xsflib/sha1.h"
 
 #include "profiles.h"
@@ -84,7 +85,7 @@ std::optional<SoundArchive> ReadArchive(const std::filesystem::path& input, cons
     current.sha1 = xsflib::Sha1::Hex(xsflib::Sha1::Of(archive->Bytes()));
     if (const std::optional<std::string> note = citrusf2::OtherBuildNote(*archive, current.sha1))
     {
-        std::fprintf(stderr, "note: %s %s\n", name.c_str(), note->c_str());
+        xsflib::cli::Print(stderr, "note: %s %s\n", name.c_str(), note->c_str());
     }
 
     current.pieces = ntdlib::FindSoundPieces(*archive, ntdlib::kMightyGunvoltBurstChannels);
@@ -225,5 +226,5 @@ int main(int argc, char** argv)
         return frame::Run(args, archive_converter);
     };
 
-    return frame::RunMain(argc, argv, run);
+    return frame::RunMain(argc, argv, run, {.status_line = true});
 }

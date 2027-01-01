@@ -4,7 +4,7 @@ cmake_minimum_required(VERSION 3.20)
 include(externals/xsflib/cmake/XsflibDeploymentTarget.cmake OPTIONAL)
 # citrusf2 --version reports this version. The file properties of the Windows program and the Info.plist of the macOS
 # app show it too. A release changes it here and adds its notes in docs/release-notes/.
-project(citrusf2 VERSION 1.2.0 LANGUAGES CXX)
+project(citrusf2 VERSION 1.2.1 LANGUAGES CXX)
 
 # The submodules: seqlib writes the MIDI, SoundFont and SFZ files. ntdlib contains the Nintendo code that citrusf2
 # shares with the other converters and the players: the archive reader, the performer, the conversion and the
@@ -64,6 +64,9 @@ if(CITRUSF2_TESTS)
                              LIBRARIES citrusf2_core ntdlib::testing UNITS citrusf2_profiles_test)
   add_executable(citrusf2_profiles_test tests/profiles_test.cpp)
   target_link_libraries(citrusf2_profiles_test PRIVATE citrusf2_profiles ntdlib::testing xsflib::testing)
+
+  # A line of the program never lands in the middle of its status line.
+  xsflib_add_print_check(src)
 
   # Load local_tests.cmake from each immediate subdirectory to register tests that use locally supplied files.
   xsflib_include_local_tests()
